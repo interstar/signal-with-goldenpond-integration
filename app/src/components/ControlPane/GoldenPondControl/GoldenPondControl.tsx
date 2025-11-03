@@ -2,6 +2,7 @@ import styled from "@emotion/styled"
 import { FC, useCallback, useEffect, useMemo } from "react"
 import { observer } from "mobx-react-lite"
 import { useHistory } from "../../../hooks/useHistory"
+import { usePianoRoll } from "../../../hooks/usePianoRoll"
 import { useGoldenPond } from "../../../hooks/useGoldenPond"
 import { useSong } from "../../../hooks/useSong"
 import { Button } from "../../ui/Button"
@@ -11,6 +12,7 @@ import { TextField } from "../../ui/TextField"
 import {
   clearGoldenPondTracks,
   generateGoldenPondLines,
+  harmonizeTrackWithGoldenPond,
 } from "../../../integration/goldenpondIntegration"
 import { LineControlRow } from "./LineControlRow"
 
@@ -25,37 +27,55 @@ const Container = styled.div`
   height: 100%;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 1rem;
+  padding: 0.5rem 0.75rem;
   box-sizing: border-box;
   position: relative;
 `
 
 const Section = styled.div`
-  margin-bottom: 1rem;
+  margin-bottom: 0.75rem;
 `
 
 const SectionTitle = styled.h3`
-  font-size: 0.875rem;
+  font-size: 0.8rem;
   font-weight: 600;
   color: var(--color-text);
+  margin: 0 0 0.4rem 0;
+`
+
+const Toolbar = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
   margin-bottom: 0.5rem;
 `
 
-const GlobalControls = styled.div`
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+const ToolbarRow = styled.div`
+  display: flex;
+  align-items: center;
   gap: 0.5rem;
-  margin-bottom: 0.75rem;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+`
+
+const GlobalControls = styled.div`
+  display: flex;
+  flex-direction: row;
+  align-items: flex-end;
+  gap: 0.5rem;
+  margin: 0;
+  flex-wrap: nowrap;
 `
 
 const ControlGroup = styled.div`
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
+  min-width: 140px;
 `
 
 const ControlLabel = styled.label`
-  font-size: 0.75rem;
+  font-size: 0.7rem;
   color: var(--color-text-secondary);
 `
 
@@ -77,7 +97,7 @@ const LinesSection = styled.div`
 const ButtonGroup = styled.div`
   display: flex;
   gap: 0.5rem;
-  margin-top: 1rem;
+  margin: 0;
 `
 
 // LineConfig type is imported from the store
@@ -108,6 +128,7 @@ export const GoldenPondControl: FC<GoldenPondControlProps> = observer(({
 }) => {
   const { getSong, timebase } = useSong()
   const { pushHistory } = useHistory()
+  const { selectedTrackId } = usePianoRoll()
   const goldenPondStore = useGoldenPond()
 
   // Access observable properties so MobX tracks them
@@ -295,6 +316,36 @@ export const GoldenPondControl: FC<GoldenPondControlProps> = observer(({
     }
   }, [getSong, pushHistory])
 
+  // Harmonize selected track
+  const handleHarmonize = useCallback(() => {
+    try {
+      if (selectedTrackId == null || selectedTrackId === -1) {
+        alert("Please select a track to harmonize")
+        return
+      }
+      const song = getSong()
+      const track = song.getTrack(selectedTrackId)
+      if (!track || track.isConductorTrack) {
+        alert("Cannot harmonize this track")
+        return
+      }
+      pushHistory()
+      // Ensure PPQ is current
+      goldenData.setPPQ(timebase)
+      const { corrected, total } = harmonizeTrackWithGoldenPond(
+        track,
+        song,
+        goldenData,
+        timebase,
+        { mode: "scale", prefer: "closest", maxSemitoneMove: null }
+      )
+      console.log(`Harmonized ${corrected}/${total} notes on track ${selectedTrackId}`)
+    } catch (e: any) {
+      console.error("Error harmonizing track:", e)
+      alert(`Error: ${e?.message || String(e)}`)
+    }
+  }, [selectedTrackId, getSong, pushHistory, goldenData, timebase])
+
   // Format root note for display
   const formatRootNote = (midiNote: number) => {
     const octave = Math.floor(midiNote / 12) - 1
@@ -304,59 +355,62 @@ export const GoldenPondControl: FC<GoldenPondControlProps> = observer(({
 
   return (
     <Container>
-      <Section>
-        <GlobalControls>
-          <ControlGroup>
-            <ControlLabel>Root</ControlLabel>
-            <Select
-              value={root}
-              onChange={(e) => updateGlobalSetting("root", parseInt(e.target.value))}
-            >
-              {Array.from({ length: 5 }, (_, i) => {
-                const midiNote = 48 + i * 12 // C3 to C7
-                return (
-                  <option key={midiNote} value={midiNote}>
-                    {formatRootNote(midiNote)}
+      <Toolbar>
+        <ToolbarRow>
+          <ButtonGroup>
+            <Button onClick={handleGenerate}>Generate</Button>
+            <Button onClick={handleClear}>Clear</Button>
+            <Button onClick={handleHarmonize}>Harmonize Selected Track</Button>
+          </ButtonGroup>
+        </ToolbarRow>
+        <ToolbarRow>
+          <GlobalControls>
+            <ControlGroup>
+              <ControlLabel>Root (MIDI)</ControlLabel>
+              <StyledNumberInput
+                value={root}
+                onChange={(val) => updateGlobalSetting("root", val)}
+                step={1}
+              />
+            </ControlGroup>
+
+            <ControlGroup>
+              <ControlLabel>Mode</ControlLabel>
+              <Select value={mode} onChange={(e) => updateGlobalSetting("mode", parseInt(e.target.value))}>
+                {MODE_NAMES.map((name, index) => (
+                  <option key={index} value={index}>
+                    {name}
                   </option>
-                )
-              })}
-            </Select>
-          </ControlGroup>
+                ))}
+              </Select>
+            </ControlGroup>
 
-          <ControlGroup>
-            <ControlLabel>Mode</ControlLabel>
-            <Select value={mode} onChange={(e) => updateGlobalSetting("mode", parseInt(e.target.value))}>
-              {MODE_NAMES.map((name, index) => (
-                <option key={index} value={index}>
-                  {name}
-                </option>
-              ))}
-            </Select>
-          </ControlGroup>
+            <ControlGroup>
+              <ControlLabel>BPM</ControlLabel>
+              <StyledNumberInput
+                value={bpm}
+                onChange={(val) => updateGlobalSetting("bpm", val)}
+                min={20}
+                max={300}
+                step={1}
+              />
+            </ControlGroup>
 
-          <ControlGroup>
-            <ControlLabel>BPM</ControlLabel>
-            <StyledNumberInput
-              value={bpm}
-              onChange={(val) => updateGlobalSetting("bpm", val)}
-              min={60}
-              max={200}
-              step={1}
-            />
-          </ControlGroup>
+            <ControlGroup>
+              <ControlLabel>Chord Duration (beats)</ControlLabel>
+              <StyledNumberInput
+                value={chordDuration}
+                onChange={(val) => updateGlobalSetting("chordDuration", val)}
+                min={1}
+                max={64}
+                step={1}
+              />
+            </ControlGroup>
+          </GlobalControls>
+        </ToolbarRow>
+      </Toolbar>
 
-          <ControlGroup>
-            <ControlLabel>Chord Duration</ControlLabel>
-            <StyledNumberInput
-              value={chordDuration}
-              onChange={(val) => updateGlobalSetting("chordDuration", val)}
-              min={1}
-              max={16}
-              step={1}
-            />
-          </ControlGroup>
-        </GlobalControls>
-
+      <Section>
         <ControlGroup>
           <ControlLabel>Chord Sequence</ControlLabel>
           <ChordSequenceInput
@@ -395,11 +449,6 @@ export const GoldenPondControl: FC<GoldenPondControlProps> = observer(({
           ))}
         </LinesSection>
       </Section>
-
-      <ButtonGroup>
-        <Button onClick={handleGenerate}>Generate Notes</Button>
-        <Button onClick={handleClear}>Clear Tracks</Button>
-      </ButtonGroup>
     </Container>
   )
 })

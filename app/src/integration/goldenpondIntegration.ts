@@ -160,6 +160,142 @@ export function generateGoldenPondLines(
 }
 
 /**
+ * Harmonize a track's note events to fit the current GoldenPond progression.
+ * - Uses chord index derived from event.tick and chordDuration
+ * - Maps each note to nearest allowed tone (scale-based by default)
+ */
+export function harmonizeTrackWithGoldenPond(
+  track: any,
+  song: any,
+  goldenData: any,
+  songTimebase: number = 480,
+  options: {
+    mode?: "scale" | "chord"
+    maxSemitoneMove?: number | null // null = unlimited
+    prefer?: "closest" | "up" | "down"
+  } = {}
+): { corrected: number; total: number } {
+  const { mode = "scale", maxSemitoneMove = null, prefer = "closest" } = options
+
+  // Defensive checks
+  if (!track || !song || !goldenData) {
+    return { corrected: 0, total: 0 }
+  }
+
+  // Build progression from GoldenData
+  const progression = goldenData.makeChordProgression
+    ? goldenData.makeChordProgression()
+    : new (window as any).ChordProgression(
+        goldenData.root,
+        goldenData.makeMode ? goldenData.makeMode() : (window as any).Mode.getMajorMode(),
+        goldenData.chordSequence
+      )
+
+  const chordThings: any[] = progression.toChordThings()
+  if (!chordThings || chordThings.length === 0) {
+    return { corrected: 0, total: 0 }
+  }
+
+  const ticksPerChord = (goldenData.chordDuration || 4) * songTimebase
+
+  // Helper: build scale from intervals
+  const buildScaleFromIntervals = (tonic: number, intervals: number[]) => {
+    const notes: number[] = [tonic]
+    let current = tonic
+    for (let i = 0; i < 6; i++) {
+      current += intervals[i % intervals.length]
+      notes.push(current)
+    }
+    return notes
+  }
+
+  // Helper: prefer secondary chord's temporary tonic when present
+  const resolveSecondary = (ct: any): any => {
+    try {
+      if (ct && ct.secondary_degree != null && typeof ct.calculateAsSecondaryChord === "function") {
+        return ct.calculateAsSecondaryChord()
+      }
+    } catch {}
+    return ct
+  }
+
+  // Helper: get allowed tones for a chord (chord or scale context)
+  const getAllowedTones = (rawCt: any): number[] => {
+    const ct = resolveSecondary(rawCt)
+    if (mode === "chord") {
+      return ct.generateChordNotes()
+    }
+    // scale mode: build 7-note scale from the resolved chord's tonic and mode
+    const tonic = ct.key
+    const intervals = ct.mode?.intervals ?? []
+    return buildScaleFromIntervals(tonic, intervals)
+  }
+
+  // Helper: map pitch to nearest allowed tone class with preference
+  const mapToNearest = (pitch: number, allowed: number[]): number => {
+    if (allowed.length === 0) return pitch
+    const pc = ((pitch % 12) + 12) % 12
+    let best: number | null = null
+    let bestDist = Infinity
+
+    const candidates: number[] = []
+    for (const tone of allowed) {
+      const tonePc = ((tone % 12) + 12) % 12
+      // try same octave center ± k octaves
+      for (let k = -2; k <= 2; k++) {
+        candidates.push(tonePc + 12 * k + (pitch - pc))
+      }
+    }
+
+    // Apply preference ordering
+    const sortByPreference = (a: number, b: number) => {
+      const da = Math.abs(a - pitch)
+      const db = Math.abs(b - pitch)
+      if (da !== db) return da - db
+      if (prefer === "up") return (a - pitch) - (b - pitch)
+      if (prefer === "down") return (b - pitch) - (a - pitch)
+      return 0
+    }
+
+    candidates.sort(sortByPreference)
+
+    for (const cand of candidates) {
+      const d = Math.abs(cand - pitch)
+      if (maxSemitoneMove != null && d > maxSemitoneMove) continue
+      best = cand
+      bestDist = d
+      break
+    }
+
+    return best != null ? best : pitch
+  }
+
+  const updates: Array<{ id: number; noteNumber: number }> = []
+  let corrected = 0
+  let total = 0
+
+  for (const ev of track.events) {
+    if (ev.type !== "channel" || ev.subtype !== "note") continue
+    total++
+    const tick: number = ev.tick ?? 0
+    const chordIndex = ticksPerChord > 0 ? Math.floor(tick / ticksPerChord) % chordThings.length : 0
+    const ct = chordThings[chordIndex]
+    const allowed = getAllowedTones(ct)
+    const mapped = mapToNearest(ev.noteNumber, allowed)
+    if (mapped !== ev.noteNumber) {
+      corrected++
+      updates.push({ id: ev.id, noteNumber: mapped })
+    }
+  }
+
+  if (updates.length > 0) {
+    track.updateEvents(updates)
+  }
+
+  return { corrected, total }
+}
+
+/**
  * Clear notes from tracks 1-4 (GoldenPond tracks)
  */
 export function clearGoldenPondTracks(song: any): void {
