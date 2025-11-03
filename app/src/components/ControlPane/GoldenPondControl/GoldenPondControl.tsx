@@ -151,7 +151,7 @@ export const GoldenPondControl: FC<GoldenPondControlProps> = observer(({
 
   // Extract line configs from GoldenData + active state from store
   const displayLines = useMemo(() => {
-    const result: Array<{ active: boolean, pattern: string, octave: number, gateLength: number }> = []
+    const result: Array<{ active: boolean, pattern: string, velocity: number, octave: number, gateLength: number }> = []
     
     // Build up to 4 lines
     for (let i = 0; i < 4; i++) {
@@ -166,9 +166,13 @@ export const GoldenPondControl: FC<GoldenPondControlProps> = observer(({
         // Extract gateLength from instrumentContext
         const gateLength = line.instrumentContext?.gateLength ?? 0.8
         
+        // Extract velocity from instrumentContext
+        const velocity = line.instrumentContext?.velocity ?? 100
+        
         result.push({
           active,
           pattern: line.pattern || "",
+          velocity,
           octave,
           gateLength,
         })
@@ -177,6 +181,7 @@ export const GoldenPondControl: FC<GoldenPondControlProps> = observer(({
         result.push({
           active,
           pattern: "",
+          velocity: 100,
           octave: 0,
           gateLength: 0.8,
         })
@@ -193,7 +198,7 @@ export const GoldenPondControl: FC<GoldenPondControlProps> = observer(({
     goldenPondStore.setGoldenData(goldenData)
   }, [goldenData, timebase, goldenPondStore])
 
-  const updateLine = useCallback((lineIndex: number, updates: Partial<{ pattern: string, active: boolean, octave: number, gateLength: number }>) => {
+  const updateLine = useCallback((lineIndex: number, updates: Partial<{ pattern: string, active: boolean, velocity: number, octave: number, gateLength: number }>) => {
     // Handle active state separately (UI-only)
     if (updates.active !== undefined) {
       goldenPondStore.setActiveLine(lineIndex, updates.active)
@@ -212,13 +217,15 @@ export const GoldenPondControl: FC<GoldenPondControlProps> = observer(({
       line.pattern = updates.pattern
     }
     
-    if (updates.octave !== undefined || updates.gateLength !== undefined) {
+    if (updates.velocity !== undefined || updates.octave !== undefined || updates.gateLength !== undefined) {
       // Update instrument context
-      const newTranspose = updates.octave !== undefined ? updates.octave * 12 : (line.instrumentContext?.transpose ?? 0)
-      const newGateLength = updates.gateLength !== undefined ? updates.gateLength : (line.instrumentContext?.gateLength ?? 0.8)
+      const currentContext = line.instrumentContext
+      const newVelocity = updates.velocity !== undefined ? updates.velocity : (currentContext?.velocity ?? 100)
+      const newTranspose = updates.octave !== undefined ? updates.octave * 12 : (currentContext?.transpose ?? 0)
+      const newGateLength = updates.gateLength !== undefined ? updates.gateLength : (currentContext?.gateLength ?? 0.8)
       const context = new window.MidiInstrumentContext(
         lineIndex,
-        100,
+        newVelocity,
         newGateLength,
         newTranspose
       )
@@ -431,6 +438,7 @@ export const GoldenPondControl: FC<GoldenPondControlProps> = observer(({
               lineIndex={lineIndex}
               pattern={lineConfig.pattern}
               active={lineConfig.active}
+              velocity={lineConfig.velocity}
               octave={lineConfig.octave}
               gateLength={lineConfig.gateLength}
               onPatternChange={(value) =>
@@ -438,6 +446,9 @@ export const GoldenPondControl: FC<GoldenPondControlProps> = observer(({
               }
               onActiveChange={(value) =>
                 updateLine(lineIndex, { active: value })
+              }
+              onVelocityChange={(value) =>
+                updateLine(lineIndex, { velocity: value })
               }
               onOctaveChange={(value) =>
                 updateLine(lineIndex, { octave: value })

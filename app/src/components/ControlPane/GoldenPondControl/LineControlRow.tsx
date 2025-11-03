@@ -25,7 +25,8 @@ const LineLabel = styled.div`
 
 const PatternInput = styled(TextField)`
   flex-grow: 1;
-  min-width: 150px;
+  min-width: 120px;
+  max-width: 200px;
   height: 2rem;
   font-family: monospace;
   font-size: 0.875rem;
@@ -62,10 +63,12 @@ export interface LineControlRowProps {
   lineIndex: number
   pattern: string
   active: boolean
+  velocity: number // 1 to 127
   octave: number // -2 to 2
   gateLength: number // 0.1 to 1.0
   onPatternChange: (value: string) => void
   onActiveChange: (value: boolean) => void
+  onVelocityChange: (value: number) => void
   onOctaveChange: (value: number) => void
   onGateLengthChange: (value: number) => void
 }
@@ -74,10 +77,12 @@ export const LineControlRow: FC<LineControlRowProps> = ({
   lineIndex,
   pattern,
   active,
+  velocity,
   octave,
   gateLength,
   onPatternChange,
   onActiveChange,
+  onVelocityChange,
   onOctaveChange,
   onGateLengthChange,
 }) => {
@@ -103,6 +108,21 @@ export const LineControlRow: FC<LineControlRowProps> = ({
         onChange={(e) => onPatternChange(e.target.value)}
         placeholder="e.g., 3/4 > 4"
       />
+
+      {/* Velocity slider */}
+      <SliderGroup>
+        <SliderLabel>Vel:</SliderLabel>
+        <SliderContainer>
+          <Slider
+            value={velocity}
+            onChange={onVelocityChange}
+            min={1}
+            max={127}
+            step={1}
+          />
+        </SliderContainer>
+        <SliderValue>{velocity}</SliderValue>
+      </SliderGroup>
 
       {/* Octave slider */}
       <SliderGroup>
