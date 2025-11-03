@@ -8,6 +8,10 @@ declare global {
   }
 }
 
+// Import Signal's track factory
+import { emptyTrack } from "../track/TrackFactory"
+import Track from "../track"
+
 /**
  * Convert GoldenPond note to Signal NoteEvent format
  */
@@ -30,7 +34,156 @@ function convertGoldenPondNoteToSignal(note: any): {
 }
 
 /**
+ * Ensure tracks 1-4 exist in the song (for GoldenPond mapping)
+ * Creates blank tracks if they don't exist.
+ * Returns the tracks array starting from index 1 (skipping conductor track)
+ */
+export function ensureGoldenPondTracks(song: any): Track[] {
+  // Extend tracks array to at least index 4 (5 tracks total: 0=conductor, 1-4=GP tracks)
+  while (song.tracks.length < 5) {
+    const trackIndex = song.tracks.length;
+    const channel = trackIndex - 1; // Channel = track index - 1 (skip conductor)
+    
+    // Create empty track with proper MIDI initialization
+    const newTrack = emptyTrack(channel);
+    song.addTrack(newTrack);
+  }
+  
+  // Return tracks 1-4 (skip conductor at index 0)
+  return [
+    song.tracks[1],
+    song.tracks[2],
+    song.tracks[3],
+    song.tracks[4]
+  ];
+}
+
+/**
+ * Generate notes for all active GoldenPond lines to their mapped tracks
+ * GoldenPond lines 0-3 map to Signal tracks 1-4
+ * Returns an array of error messages (empty if successful)
+ */
+export function generateAllLines(
+  goldenData: any, // GoldenData instance
+  song: any, // Signal Song
+  songTimebase: number = 480
+): string[] {
+  const errors: string[] = [];
+  
+  try {
+    // Ensure tracks 1-4 exist
+    const gpTracks = ensureGoldenPondTracks(song);
+    
+    // Generate notes for each line
+    const numLines = goldenData.lines.length;
+    
+    for (let lineIndex = 0; lineIndex < Math.min(numLines, 4); lineIndex++) {
+      const track = gpTracks[lineIndex];
+      if (!track) {
+        console.warn(`Track ${lineIndex + 1} not available, skipping line ${lineIndex}`);
+        continue;
+      }
+      
+      // Skip conductor track (safety check)
+      if (track.isConductorTrack) {
+        console.warn(`Track ${lineIndex + 1} is conductor track, skipping`);
+        continue;
+      }
+      
+      try {
+        // Generate notes for this line
+        // This can throw if the pattern is invalid
+        const lineGenerator = goldenData.makeLineGenerator(lineIndex);
+        
+        // Generate notes - this can also throw
+        const goldenPondNotes = lineGenerator.generateNotes(0);
+        
+        // Convert to Signal format
+        const signalEvents = goldenPondNotes.map((note: any) => {
+          try {
+            return convertGoldenPondNoteToSignal(note);
+          } catch (e: any) {
+            console.warn(`Error converting note on line ${lineIndex}:`, e);
+            return null;
+          }
+        }).filter((e: any) => e !== null);
+        
+        // Debug: Log first few notes to check timing
+        if (signalEvents.length > 0) {
+          const firstFew = signalEvents.slice(0, Math.min(5, signalEvents.length)).map((e: any) => ({
+            tick: e.tick,
+            duration: e.duration,
+            note: e.noteNumber,
+            ticksPerQuarter: songTimebase,
+            quarterNote: (e.tick / songTimebase).toFixed(3),
+            sixteenthNote: (e.tick / (songTimebase / 4)).toFixed(3)
+          }));
+          console.log(`Line ${lineIndex} first notes:`, firstFew);
+          console.log(`Line ${lineIndex} GoldenPond raw timings (first 3):`, goldenPondNotes.slice(0, 3).map((n: any) => ({
+            startTime: n.getStartTime(),
+            length: n.getLength(),
+            roundedTick: Math.round(n.getStartTime())
+          })));
+        }
+        
+        // Add to track (Signal's addEvents auto-generates IDs)
+        track.addEvents(signalEvents);
+        
+        console.log(`✅ Generated ${signalEvents.length} notes for line ${lineIndex} → track ${lineIndex + 1}`);
+      } catch (error: any) {
+        const errorMsg = `Line ${lineIndex + 1}: ${error?.message || String(error) || "Unknown error"}`;
+        console.error(`Error generating line ${lineIndex}:`, error);
+        errors.push(errorMsg);
+      }
+    }
+  } catch (error: any) {
+    // Catch any top-level errors (e.g., chord sequence parsing)
+    const errorMsg = error?.message || String(error) || "Unknown error during generation";
+    console.error("Error in generateAllLines:", error);
+    errors.push(`Generation error: ${errorMsg}`);
+  }
+  
+  return errors;
+}
+
+/**
+ * Generate notes for all active GoldenPond lines to their mapped tracks
+ * This is an alias for generateAllLines for clarity
+ * Returns an array of error messages (empty if successful)
+ */
+export function generateGoldenPondLines(
+  goldenData: any, // GoldenData instance
+  song: any, // Signal Song
+  songTimebase: number = 480
+): string[] {
+  return generateAllLines(goldenData, song, songTimebase);
+}
+
+/**
+ * Clear notes from tracks 1-4 (GoldenPond tracks)
+ */
+export function clearGoldenPondTracks(song: any): void {
+  const gpTracks = ensureGoldenPondTracks(song);
+  
+  gpTracks.forEach((track, index) => {
+    if (track && !track.isConductorTrack) {
+      // Remove all note events
+      const noteEventIds = track.events
+        .filter((e: any) => e.type === "channel" && e.subtype === "note")
+        .map((e: any) => e.id);
+      
+      if (noteEventIds.length > 0) {
+        track.removeEvents(noteEventIds);
+        console.log(`Cleared ${noteEventIds.length} notes from track ${index + 1}`);
+      }
+    }
+  });
+}
+
+/**
  * Generate a simple arpeggio using GoldenPond and add notes to the selected track
+ * (Legacy function - kept for the GP button)
+ * Throws an error if generation fails
  */
 export function generateArpeggio(
   track: any, // Signal Track
@@ -41,40 +194,54 @@ export function generateArpeggio(
     throw new Error("GoldenPond library not loaded. Check goldenpond.js is available.");
   }
 
-  // Create GoldenData instance
-  const goldenData = new window.GoldenData();
-  
-  // Set up to match Signal's timebase
-  goldenData.setPPQ(songTimebase); // Match Signal's 480 ticks/quarter
-  
-  // Simple settings for test
-  goldenData.root = 60; // C4
-  goldenData.mode = 1; // Major
-  goldenData.chordSequence = "71,74,75,71"; // Simple progression
-  goldenData.bpm = 120;
-  goldenData.chordDuration = 8; // 8 beats per chord
-  
-  // Create instrument context
-  const instrumentContext = new window.MidiInstrumentContext(
-    0,      // channel
-    100,    // velocity
-    0.8,    // gate length
-    0       // transpose (semitones)
-  );
-  
-  // Add a simple arpeggio line: "3/4 > 4" means 3 notes in 4 steps, ascending
-  goldenData.addLine("3/4 > 4", instrumentContext);
-  
-  // Generate notes
-  const lineGenerator = goldenData.makeLineGenerator(0);
-  const goldenPondNotes = lineGenerator.generateNotes(0);
-  
-  // Convert to Signal format
-  const signalEvents = goldenPondNotes.map(convertGoldenPondNoteToSignal);
-  
-  // Add to track (Signal's addEvents auto-generates IDs)
-  track.addEvents(signalEvents);
-  
-  console.log(`✅ Generated ${signalEvents.length} notes from GoldenPond`);
+  try {
+    // Create GoldenData instance
+    const goldenData = new window.GoldenData();
+    
+    // Set up to match Signal's timebase
+    goldenData.setPPQ(songTimebase); // Match Signal's 480 ticks/quarter
+    
+    // Simple settings for test
+    goldenData.root = 60; // C4
+    goldenData.mode = 1; // Major
+    goldenData.chordSequence = "71,74,75,71"; // Simple progression
+    goldenData.bpm = 120;
+    goldenData.chordDuration = 8; // 8 beats per chord
+    
+    // Create instrument context
+    const instrumentContext = new window.MidiInstrumentContext(
+      0,      // channel
+      100,    // velocity
+      0.8,    // gate length
+      0       // transpose (semitones)
+    );
+    
+    // Add a simple arpeggio line: "3/4 > 4" means 3 notes in 4 steps, ascending
+    // This can throw if the pattern is invalid
+    goldenData.addLine("3/4 > 4", instrumentContext);
+    
+    // Generate notes - this can throw if parsing fails
+    const lineGenerator = goldenData.makeLineGenerator(0);
+    const goldenPondNotes = lineGenerator.generateNotes(0);
+    
+    // Convert to Signal format
+    const signalEvents = goldenPondNotes.map((note: any) => {
+      try {
+        return convertGoldenPondNoteToSignal(note);
+      } catch (e: any) {
+        console.warn("Error converting note:", e);
+        return null;
+      }
+    }).filter((e: any) => e !== null);
+    
+    // Add to track (Signal's addEvents auto-generates IDs)
+    track.addEvents(signalEvents);
+    
+    console.log(`✅ Generated ${signalEvents.length} notes from GoldenPond`);
+  } catch (error: any) {
+    // Re-throw with more context
+    const errorMsg = error?.message || String(error) || "Unknown error";
+    throw new Error(`GoldenPond generation failed: ${errorMsg}`);
+  }
 }
 

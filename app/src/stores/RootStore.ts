@@ -8,6 +8,7 @@ import { MIDIMonitor } from "../services/MIDIMonitor"
 import { MIDIRecorder } from "../services/MIDIRecorder"
 import { SerializedArrangeViewStore } from "./ArrangeViewStore"
 import { SerializedControlStore } from "./ControlStore"
+import { GoldenPondStore } from "./GoldenPondStore"
 import { MIDIDeviceStore } from "./MIDIDeviceStore"
 import { SerializedPianoRollStore } from "./PianoRollStore"
 import { registerReactions } from "./reactions"
@@ -35,6 +36,7 @@ export default class RootStore {
   readonly midiRecorder: MIDIRecorder
   readonly midiMonitor: MIDIMonitor
   readonly soundFontStore: SoundFontStore
+  readonly goldenPondStore = new GoldenPondStore()
   readonly autoSaveService: AutoSaveService
 
   constructor() {

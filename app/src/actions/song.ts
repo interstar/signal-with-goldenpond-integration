@@ -5,6 +5,7 @@ import { useHistory } from "../hooks/useHistory"
 import { usePianoRoll } from "../hooks/usePianoRoll"
 import { usePlayer } from "../hooks/usePlayer"
 import { useSong } from "../hooks/useSong"
+import { useStores } from "../hooks/useStores"
 import { useTrackMute } from "../hooks/useTrackMute"
 import { downloadSongAsMidi } from "../midi/midiConversion"
 import Song, { emptySong } from "../song"
@@ -85,11 +86,13 @@ export const useSetSong = () => {
 export const useCreateSong = () => {
   const setSong = useSetSong()
   const { onUserExplicitAction } = useAutoSave()
+  const { goldenPondStore } = useStores()
 
   return useCallback(() => {
     onUserExplicitAction()
     setSong(emptySong())
-  }, [onUserExplicitAction, setSong])
+    goldenPondStore.reset() // Reset GoldenPond settings when creating new song
+  }, [onUserExplicitAction, setSong, goldenPondStore])
 }
 
 export const useSaveSong = () => {

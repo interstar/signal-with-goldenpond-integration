@@ -10,6 +10,7 @@ import { ControlMode, isEqualControlMode } from "../../stores/ControlStore"
 import { ControlName } from "./ControlName"
 import { ValueEventGraph } from "./Graph/ValueEventGraph"
 import PianoVelocityControl from "./VelocityControl/VelocityControl"
+import { GoldenPondControl } from "./GoldenPondControl/GoldenPondControl"
 
 interface TabBarProps {
   onSelect: (mode: ControlMode) => void
@@ -141,6 +142,8 @@ const ControlPane: FC<ControlPaneProps> = ({ axisWidth }) => {
     switch (mode.type) {
       case "velocity":
         return <PianoVelocityControl {...controlSize} />
+      case "goldenpond":
+        return <GoldenPondControl {...controlSize} />
       default:
         return <ValueEventGraph {...controlSize} type={mode} />
     }

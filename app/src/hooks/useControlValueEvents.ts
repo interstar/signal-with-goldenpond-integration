@@ -22,10 +22,14 @@ export function useControlValueEvents() {
     switch (controlMode.type) {
       case "velocity":
         throw new Error("don't use this method for velocity")
+      case "goldenpond":
+        throw new Error("don't use this method for goldenpond")
       case "pitchBend":
         return isPitchBendEvent
       case "controller":
         return isControllerEventWithType(controlMode.controllerType)
+      default:
+        throw new Error(`unexpected control mode: ${(controlMode as any).type}`)
     }
   }, [controlMode])
 

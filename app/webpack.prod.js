@@ -52,6 +52,7 @@ module.exports = merge(common, {
         { from: "public/*.svg", to: "[name][ext]" },
         { from: "public/*.png", to: "[name][ext]" },
         { from: "public/*.webmanifest", to: "[name][ext]" },
+        { from: "public/goldenpond.js", to: "[name][ext]" },
       ],
     }),
     sentryWebpackPlugin({
